@@ -1,0 +1,37 @@
+# Test Configuration
+quarkus:
+  # Use H2 in-memory database for tests (simplified for demo)
+  datasource:
+    db-kind: h2
+    username: test
+    password: test
+    jdbc:
+      url: jdbc:h2:mem:test
+
+  # Test-specific Cassandra configuration (would use TestContainers)
+  cassandra:
+    contact-points: localhost:9042
+    keyspace: auth_test
+
+  # Test Redis configuration
+  redis:
+    hosts: redis://localhost:6379
+
+  # Disable external integrations for unit tests
+  vault:
+    enabled: false
+
+  kafka:
+    enabled: false
+
+  # Test logging
+  log:
+    level:
+      com.kintara.auth: DEBUG
+      root: INFO
+
+# Test-specific auth configuration
+auth:
+  rate-limit:
+    max-attempts: 10  # More lenient for tests
+    window-minutes: 1

@@ -1,0 +1,187 @@
+# Authentication Microservice GraphQL Schema
+# This schema defines the GraphQL API for authentication operations
+
+"""
+User information returned after authentication
+"""
+type User {
+  """
+  Unique user identifier
+  """
+  userId: String!
+
+  """
+  User's email address
+  """
+  email: String!
+
+  """
+  User's first name
+  """
+  firstName: String
+
+  """
+  User's last name
+  """
+  lastName: String
+}
+
+"""
+Authentication response payload containing tokens and user information
+"""
+type AuthPayload {
+  """
+  Whether the authentication was successful
+  """
+  success: Boolean!
+
+  """
+  JWT access token for API authentication
+  """
+  accessToken: String
+
+  """
+  JWT refresh token for obtaining new access tokens
+  """
+  refreshToken: String
+
+  """
+  Token expiration time in seconds
+  """
+  expiresIn: Int
+
+  """
+  Token type (typically 'Bearer')
+  """
+  tokenType: String
+
+  """
+  Authenticated user information
+  """
+  user: User
+
+  """
+  Error message if authentication failed
+  """
+  error: String
+}
+
+"""
+Token validation response payload
+"""
+type TokenValidationPayload {
+  """
+  Whether the token is valid
+  """
+  valid: Boolean!
+
+  """
+  User ID from the token (if valid)
+  """
+  userId: String
+
+  """
+  Email from the token (if valid)
+  """
+  email: String
+
+  """
+  Error message if validation failed
+  """
+  error: String
+}
+
+"""
+Logout response payload
+"""
+type LogoutPayload {
+  """
+  Whether the logout was successful
+  """
+  success: Boolean!
+
+  """
+  Success message
+  """
+  message: String
+
+  """
+  Error message if logout failed
+  """
+  error: String
+}
+
+"""
+Device information for authentication tracking
+"""
+input DeviceInfoInput {
+  deviceId: String
+  userAgent: String
+  ipAddress: String
+}
+
+"""
+Authentication input containing user credentials
+"""
+input AuthInput {
+  email: String!
+  password: String!
+  deviceInfo: DeviceInfoInput
+}
+
+"""
+Token validation input
+"""
+input TokenValidationInput {
+  token: String!
+}
+
+"""
+Token refresh input
+"""
+input RefreshTokenInput {
+  refreshToken: String!
+}
+
+"""
+Query operations for authentication
+"""
+type Query {
+  """
+  Validate a JWT token and return user information if valid
+  """
+  validateToken(input: TokenValidationInput!): TokenValidationPayload!
+
+  """
+  Get current authenticated user information
+  """
+  currentUser(token: String): User
+}
+
+"""
+Mutation operations for authentication
+"""
+type Mutation {
+  """
+  Authenticate user with email and password, returning access and refresh tokens
+  """
+  login(input: AuthInput!): AuthPayload!
+
+  """
+  Refresh an access token using a valid refresh token
+  """
+  refreshToken(input: RefreshTokenInput!): AuthPayload!
+
+  """
+  Logout user and revoke access and refresh tokens
+  """
+  logout: LogoutPayload!
+}
+
+"""
+Schema definition
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}

@@ -1,0 +1,430 @@
+version: '3.8'
+
+services:
+  # Authentication Service
+  auth:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BUILD_TYPE: jvm
+        RUN_TESTS: false
+        QA_PROFILE: false
+    container_name: auth
+    ports:
+      - "8080:8080"
+    environment:
+      # Application Configuration
+      - APP_NAME=auth
+      - APP_VERSION=1.0.0
+      - APP_PORT=8080
+
+      # Database Configuration
+      - CASSANDRA_CONTACT_POINTS=cassandra:9042
+      - CASSANDRA_DATACENTER=datacenter1
+      - CASSANDRA_KEYSPACE=auth
+      - CASSANDRA_USERNAME=cassandra
+      - CASSANDRA_PASSWORD=cassandra
+
+      # Redis Configuration
+      - REDIS_HOSTS=redis://redis:6379
+      - REDIS_PASSWORD=
+      - REDIS_DATABASE=0
+
+      # Vault Configuration
+      - VAULT_URL=http://vault:8200
+      - VAULT_TOKEN=myroot
+
+      # Kafka Configuration
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - KAFKA_TOPIC_AUTH_EVENTS=auth.events
+
+      # JWT Configuration
+      - JWT_ISSUER=auth
+      - JWT_ACCESS_TOKEN_DURATION=PT15M
+      - JWT_REFRESH_TOKEN_DURATION=P30D
+
+      # Rate Limiting
+      - RATE_LIMIT_MAX_ATTEMPTS=5
+      - RATE_LIMIT_WINDOW_MINUTES=15
+
+      # Security Configuration
+      - PASSWORD_MIN_LENGTH=8
+      - PASSWORD_MAX_LENGTH=128
+      - BCRYPT_ROUNDS=12
+
+      # Monitoring
+      - METRICS_ENABLED=true
+      - HEALTH_CHECKS_ENABLED=true
+      - PROMETHEUS_ENDPOINT_ENABLED=true
+
+      # Logging
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+      - LOG_CONSOLE_ENABLED=true
+
+      # Session Configuration
+      - SESSION_TIMEOUT_MINUTES=30
+      - SESSION_MAX_CONCURRENT=5
+
+      # Environment
+      - ENVIRONMENT=development
+    depends_on:
+      cassandra:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      vault:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/q/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks:
+      - auth-network
+
+  # Apache Cassandra Database
+  cassandra:
+    image: cassandra:4.1
+    container_name: auth-cassandra
+    ports:
+      - "9042:9042"
+    environment:
+      - CASSANDRA_CLUSTER_NAME=auth-cluster
+      - CASSANDRA_DC=datacenter1
+      - CASSANDRA_RACK=rack1
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_NUM_TOKENS=256
+      - HEAP_NEWSIZE=128M
+      - MAX_HEAP_SIZE=2G
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+      - ./src/main/resources/cql:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "cqlsh", "-u", "cassandra", "-p", "cassandra", "-e", "describe keyspaces"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+    networks:
+      - auth-network
+
+  # Redis for Caching and Rate Limiting
+  redis:
+    image: redis:7.2-alpine
+    container_name: auth-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - auth-network
+
+  # Apache Kafka for Event Streaming
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: auth-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_logs:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD", "echo", "ruok", "|", "nc", "localhost", "2181"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - auth-network
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: auth-kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: true
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:29092"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks:
+      - auth-network
+
+  # HashiCorp Vault for Secrets Management
+  vault:
+    image: hashicorp/vault:1.15
+    container_name: auth-vault
+    ports:
+      - "8200:8200"
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: myroot
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://0.0.0.0:8200
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - vault_data:/vault/data
+      - vault_logs:/vault/logs
+    command: ["vault", "server", "-dev"]
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - auth-network
+
+  # Prometheus for Metrics Collection
+  prometheus:
+    image: prom/prometheus:v2.47.0
+    container_name: auth-prometheus
+    ports:
+      - "9090:9090"
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - auth
+    restart: unless-stopped
+    networks:
+      - auth-network
+
+  # Grafana for Monitoring Dashboard
+  grafana:
+    image: grafana/grafana:10.1.0
+    container_name: auth-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=grafana
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+    networks:
+      - auth-network
+
+  # Cassandra Schema Initialization
+  cassandra-init:
+    image: cassandra:4.1
+    container_name: auth-cassandra-init
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    volumes:
+      - ./src/main/resources/cql:/cql
+    command: >
+      bash -c "
+        echo 'Waiting for Cassandra to be ready...'
+        until cqlsh cassandra 9042 -u cassandra -p cassandra -e 'describe keyspaces' > /dev/null 2>&1; do
+          echo 'Cassandra is unavailable - sleeping'
+          sleep 5
+        done
+        echo 'Cassandra is ready - executing schema'
+        cqlsh cassandra 9042 -u cassandra -p cassandra -f /cql/schema.cql
+        echo 'Schema initialization completed'
+      "
+    restart: "no"
+    networks:
+      - auth-network
+
+  # Test Runner Service - Comprehensive QA & QC Test Suite
+  test-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: test-runner
+      args:
+        BUILD_TYPE: jvm
+        RUN_TESTS: false
+    container_name: auth-test-runner
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - test-results:/build/target
+      - ./test-reports:/test-reports
+    environment:
+      - DOCKER_HOST=unix:///var/run/docker.sock
+      - TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal
+      - TESTCONTAINERS_RYUK_DISABLED=true
+      - TEST_ORCHESTRATOR_VERBOSE=true
+    depends_on:
+      - cassandra
+      - redis
+      - kafka
+      - vault
+    profiles:
+      - testing
+    networks:
+      - auth-network
+    command: >
+      bash -c "
+        echo '🧪 Starting comprehensive test suite...'
+        echo '📋 Running test verification script...'
+        ./verify-test-suite.sh
+        echo '🎭 Running TestOrchestrator...'
+        mvn exec:java -Dexec.mainClass='com.kintara.auth.TestOrchestrator' -Dexec.classpathScope=test -Dtest.orchestrator.verbose=true
+        echo '📊 Generating coverage reports...'
+        mvn jacoco:report
+        echo '📈 Copying results to shared volume...'
+        cp -r target/site/jacoco /test-reports/coverage || true
+        cp -r target/surefire-reports /test-reports/unit-tests || true
+        cp -r target/failsafe-reports /test-reports/integration-tests || true
+        echo '✅ Test suite completed!'
+      "
+
+  # Quality Assurance Service - Static Analysis & Mutation Testing
+  qa-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: test-runner
+      args:
+        BUILD_TYPE: jvm
+        RUN_TESTS: false
+        QA_PROFILE: true
+    container_name: auth-qa-runner
+    volumes:
+      - qa-results:/build/target
+      - ./qa-reports:/qa-reports
+    environment:
+      - MAVEN_OPTS=-Xmx4g
+    profiles:
+      - qa
+    networks:
+      - auth-network
+    command: >
+      bash -c "
+        echo '🔬 Starting Quality Assurance checks...'
+        echo '📝 Running static analysis...'
+        mvn checkstyle:check pmd:check spotbugs:check -Dcheckstyle.failOnViolation=false -Dpmd.failOnViolation=false -Dspotbugs.failOnError=false
+        echo '🧬 Running mutation testing...'
+        mvn org.pitest:pitest-maven:mutationCoverage -Dpitest.mutationThreshold=75
+        echo '📊 Copying QA results...'
+        cp -r target/site /qa-reports/static-analysis || true
+        cp -r target/pit-reports /qa-reports/mutation-testing || true
+        echo '✅ Quality assurance completed!'
+      "
+
+  # SonarQube for Code Quality Analysis
+  sonarqube:
+    image: sonarqube:10.2-community
+    container_name: auth-sonarqube
+    ports:
+      - "9000:9000"
+    environment:
+      - SONAR_JDBC_URL=jdbc:postgresql://sonar-db:5432/sonar
+      - SONAR_JDBC_USERNAME=sonar
+      - SONAR_JDBC_PASSWORD=sonar
+      - SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+    depends_on:
+      - sonar-db
+    profiles:
+      - sonar
+    networks:
+      - auth-network
+
+  # PostgreSQL for SonarQube
+  sonar-db:
+    image: postgres:15
+    container_name: auth-sonar-db
+    environment:
+      - POSTGRES_USER=sonar
+      - POSTGRES_PASSWORD=sonar
+      - POSTGRES_DB=sonar
+    volumes:
+      - sonar_db:/var/lib/postgresql/data
+    profiles:
+      - sonar
+    networks:
+      - auth-network
+
+volumes:
+  cassandra_data:
+    driver: local
+  redis_data:
+    driver: local
+  kafka_data:
+    driver: local
+  zookeeper_data:
+    driver: local
+  zookeeper_logs:
+    driver: local
+  vault_data:
+    driver: local
+  vault_logs:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+  test-results:
+    driver: local
+  qa-results:
+    driver: local
+  sonarqube_data:
+    driver: local
+  sonarqube_extensions:
+    driver: local
+  sonarqube_logs:
+    driver: local
+  sonar_db:
+    driver: local
+
+networks:
+  auth-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

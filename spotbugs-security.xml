@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+    <!-- Security-focused SpotBugs configuration for Kintara Auth Service -->
+
+    <!-- Include security bugs from FindSecBugs -->
+    <Match>
+        <Bug category="SECURITY"/>
+    </Match>
+
+    <!-- Critical Security Issues -->
+    <Match>
+        <Bug pattern="HARD_CODE_PASSWORD"/>
+    </Match>
+    <Match>
+        <Bug pattern="HARD_CODE_KEY"/>
+    </Match>
+    <Match>
+        <Bug pattern="SQL_INJECTION_HIBERNATE"/>
+    </Match>
+    <Match>
+        <Bug pattern="SQL_INJECTION_JPA"/>
+    </Match>
+    <Match>
+        <Bug pattern="LDAP_INJECTION"/>
+    </Match>
+    <Match>
+        <Bug pattern="PATH_TRAVERSAL_IN"/>
+    </Match>
+    <Match>
+        <Bug pattern="PATH_TRAVERSAL_OUT"/>
+    </Match>
+    <Match>
+        <Bug pattern="COMMAND_INJECTION"/>
+    </Match>
+    <Match>
+        <Bug pattern="XXE_SAXPARSER"/>
+    </Match>
+    <Match>
+        <Bug pattern="XXE_XMLREADER"/>
+    </Match>
+    <Match>
+        <Bug pattern="XXE_DOCUMENT"/>
+    </Match>
+
+    <!-- Authentication & Authorization -->
+    <Match>
+        <Bug pattern="WEAK_FILENAMEUTILS"/>
+    </Match>
+    <Match>
+        <Bug pattern="WEAK_MESSAGE_DIGEST_MD5"/>
+    </Match>
+    <Match>
+        <Bug pattern="WEAK_MESSAGE_DIGEST_SHA1"/>
+    </Match>
+    <Match>
+        <Bug pattern="CIPHER_INTEGRITY"/>
+    </Match>
+    <Match>
+        <Bug pattern="ECB_MODE"/>
+    </Match>
+    <Match>
+        <Bug pattern="STATIC_IV"/>
+    </Match>
+    <Match>
+        <Bug pattern="PREDICTABLE_RANDOM"/>
+    </Match>
+
+    <!-- OWASP Top 10 Related -->
+    <Match>
+        <Bug pattern="XSS_REQUEST_PARAMETER_TO_SEND_ERROR"/>
+    </Match>
+    <Match>
+        <Bug pattern="XSS_REQUEST_PARAMETER_TO_JSP_WRITER"/>
+    </Match>
+    <Match>
+        <Bug pattern="XSS_SERVLET"/>
+    </Match>
+    <Match>
+        <Bug pattern="UNVALIDATED_REDIRECT"/>
+    </Match>
+    <Match>
+        <Bug pattern="INSECURE_COOKIE"/>
+    </Match>
+    <Match>
+        <Bug pattern="HTTPONLY_COOKIE"/>
+    </Match>
+    <Match>
+        <Bug pattern="SECURE_COOKIE"/>
+    </Match>
+
+    <!-- Exclude false positives and framework-specific patterns -->
+
+    <!-- Exclude test classes -->
+    <Match>
+        <Class name="~.*Test$"/>
+    </Match>
+    <Match>
+        <Class name="~.*IT$"/>
+    </Match>
+    <Match>
+        <Package name="~.*\.test\..*"/>
+    </Match>
+
+    <!-- Exclude generated classes -->
+    <Match>
+        <Class name="~.*\$.*"/>
+    </Match>
+
+    <!-- Exclude Quarkus configuration classes -->
+    <Match>
+        <Class name="~.*Application$"/>
+    </Match>
+
+    <!-- Exclude DTOs and value objects that may have intentionally simple structure -->
+    <Match>
+        <Package name="~.*\.dto\..*"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Package name="~.*\.dto\..*"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+    <Match>
+        <Package name="~.*\.types\..*"/>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <Match>
+        <Package name="~.*\.types\..*"/>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+
+    <!-- Exclude common false positives in domain models -->
+    <Match>
+        <Package name="~.*\.domain\..*"/>
+        <Bug pattern="URF_UNREAD_FIELD"/>
+    </Match>
+
+    <!-- Allow serialization in specific packages -->
+    <Match>
+        <Package name="~.*\.domain\.event\..*"/>
+        <Bug pattern="SE_BAD_FIELD"/>
+    </Match>
+
+    <!-- Custom exclusions for auth service specifics -->
+
+    <!-- Password handling - we expect these patterns in auth service -->
+    <Match>
+        <Package name="~.*\.valueobjects\..*"/>
+        <Method name="matches"/>
+        <Bug pattern="PREDICTABLE_RANDOM"/>
+    </Match>
+
+    <!-- JWT Token handling -->
+    <Match>
+        <Package name="~.*\.security\..*"/>
+        <Bug pattern="WEAK_MESSAGE_DIGEST_SHA1"/> <!-- JWT may use SHA1 in signatures -->
+    </Match>
+
+    <!-- Database password fields (these should be hashed) -->
+    <Match>
+        <Field name="password"/>
+        <Bug pattern="HARD_CODE_PASSWORD"/>
+    </Match>
+
+    <!-- Configuration properties -->
+    <Match>
+        <Class name="~.*Config.*"/>
+        <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+    </Match>
+    <Match>
+        <Class name="~.*Properties.*"/>
+        <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+    </Match>
+
+    <!-- Reactive types nullability -->
+    <Match>
+        <Method returns="io.smallrye.mutiny.Uni"/>
+        <Bug pattern="NP_NULL_ON_SOME_PATH"/>
+    </Match>
+    <Match>
+        <Method returns="io.smallrye.mutiny.Multi"/>
+        <Bug pattern="NP_NULL_ON_SOME_PATH"/>
+    </Match>
+
+    <!-- Jakarta EE annotations -->
+    <Match>
+        <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+        <Field annotation="jakarta.inject.Inject"/>
+    </Match>
+
+    <!-- Test-specific exclusions -->
+    <Match>
+        <Class name="~.*TestProfile$"/>
+        <Bug pattern="HARD_CODE_PASSWORD"/>
+    </Match>
+    <Match>
+        <Class name="~.*TestProfile$"/>
+        <Bug pattern="HARD_CODE_KEY"/>
+    </Match>
+
+    <!-- Ignore serialization warnings for test containers -->
+    <Match>
+        <Package name="~.*testcontainers.*"/>
+        <Bug category="MALICIOUS_CODE"/>
+    </Match>
+</FindBugsFilter>

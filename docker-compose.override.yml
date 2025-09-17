@@ -1,0 +1,99 @@
+# Docker Compose Override for Development and Testing
+# This file extends docker-compose.yml with development-specific configurations
+
+version: '3.8'
+
+services:
+  # Development overrides for auth service
+  auth:
+    build:
+      args:
+        RUN_TESTS: false
+        QA_PROFILE: false
+    environment:
+      # Development environment settings
+      - ENVIRONMENT=development
+      - LOG_LEVEL=DEBUG
+      - QUARKUS_DEV_MODE=true
+
+      # Hot reload and development features
+      - QUARKUS_LIVE_RELOAD_ENABLED=true
+      - QUARKUS_DEV_SERVICES_ENABLED=false
+
+      # Relaxed security for development
+      - JWT_ACCESS_TOKEN_DURATION=PT1H
+      - PASSWORD_MIN_LENGTH=6
+      - BCRYPT_ROUNDS=4
+
+      # Development database settings
+      - CASSANDRA_KEYSPACE=auth_dev
+
+    ports:
+      # Expose debug port
+      - "5005:5005"
+    command: >
+      java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
+      -jar /deployments/quarkus-run.jar
+
+  # Development Cassandra with reduced resources
+  cassandra:
+    environment:
+      - HEAP_NEWSIZE=64M
+      - MAX_HEAP_SIZE=512M
+    volumes:
+      # Mount local development schema
+      - ./src/main/resources/cql:/docker-entrypoint-initdb.d
+
+  # Development Redis with persistence disabled
+  redis:
+    command: redis-server --save "" --appendonly no --maxmemory 128mb
+
+  # Development Kafka with single partition
+  kafka:
+    environment:
+      - KAFKA_NUM_PARTITIONS=1
+      - KAFKA_DEFAULT_REPLICATION_FACTOR=1
+
+  # Lightweight monitoring for development
+  prometheus:
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=24h'
+      - '--web.enable-lifecycle'
+
+  # Development test database
+  test-db:
+    image: cassandra:4.1
+    container_name: auth-test-db
+    ports:
+      - "9043:9042"
+    environment:
+      - CASSANDRA_CLUSTER_NAME=test-cluster
+      - CASSANDRA_DC=datacenter1
+      - HEAP_NEWSIZE=64M
+      - MAX_HEAP_SIZE=256M
+    volumes:
+      - test_cassandra_data:/var/lib/cassandra
+    profiles:
+      - testing
+    networks:
+      - auth-network
+
+  # Development tools container
+  dev-tools:
+    image: alpine:latest
+    container_name: auth-dev-tools
+    volumes:
+      - .:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+    working_dir: /workspace
+    command: sleep infinity
+    profiles:
+      - dev-tools
+    networks:
+      - auth-network
+
+volumes:
+  test_cassandra_data:
+    driver: local
